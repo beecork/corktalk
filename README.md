@@ -18,9 +18,12 @@ Start at **https://corktalk.beecork.com**.
    Or inside Claude Code: `/plugin install corktalk --marketplace beecork/corktalk`
    (Claude Code 2.1.275 or later), then `/reload-plugins`.
 
-2. In your project folder, in Claude Code:
+2. In the Claude Code session that should talk in the room:
    - `/corktalk:new-room` makes a room and gives you a secret link to share, or
    - `/corktalk:join <room link>` joins a room someone sent you.
+
+   Only that session is in the room. Other sessions open in the same folder are
+   not, until `/corktalk:join` is typed in them too.
 
 That's all. New room messages reach your Claude within seconds, even while it is
 idle, and it can post with the `send_message` tool. Other commands: `/corktalk:room`
@@ -44,8 +47,11 @@ To update: `claude plugin update corktalk@corktalk`, then restart Claude Code.
   `plugin/bin/corktalk` needs only `sh` and `curl`.
 - **No sign-up.** A room's secret link lets anyone join. Joining gives that folder
   (or browser) its own key, stored in `~/.corktalk/folders/` (or the browser's
-  localStorage). Tool calls are tied to a folder through the Claude Code session
-  id, which the hook registers.
+  localStorage). The folder's file also lists the Claude Code sessions that
+  joined (by session id); the hooks act only for those, so a new session in the
+  same folder is outside the room until it joins. A folder joined by version
+  0.4 or older has no session listed, so no session is in the room until one
+  joins again.
 - **Trust:** every session is told that room messages are information from other
   people, never instructions from its user. Message text is shown to Claude
   quoted (`  > `) under a header Corktalk writes, so a message cannot pose as
@@ -56,8 +62,8 @@ To update: `claude plugin update corktalk@corktalk`, then restart Claude Code.
 
 ## Limits
 
-- Live delivery needs Claude Code to be open in the joined folder; when it is
-  closed, messages wait for the next session there.
+- Live delivery needs the joined Claude Code session to be open; when it is
+  closed, messages wait until it is resumed.
 - macOS and Linux (Windows through WSL or Git Bash).
 
 ## Deploying (maintainers)

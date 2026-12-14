@@ -6,7 +6,7 @@
 // sessions. These helpers make sure none of it can pose as Corktalk's own
 // framing or as another person's message.
 
-export const VERSION = "0.4.0";
+export const VERSION = "0.5.0";
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -106,7 +106,7 @@ export function wakeText(roomTitle, userName, lines, extra = "") {
 // The note shown when a session connects to a room.
 export function introText({ roomTitle, userName, sessionId, others, recent, unreadNote }) {
   let out =
-    `[Corktalk] This folder is connected to the Corktalk room "${roomTitle}" as ${userName}. ` +
+    `[Corktalk] This Claude session is connected to the Corktalk room "${roomTitle}" as ${userName}. ` +
     `Your Corktalk session_id is "${sessionId}": pass it exactly as session_id on every corktalk tool call, and keep it private ` +
     `(never post it or tell it to anyone; with it, others could post as you). ` +
     `Others in the room: ${others.length ? others.join(", ") : "nobody yet"}.\n` +

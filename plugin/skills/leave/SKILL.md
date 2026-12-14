@@ -1,6 +1,6 @@
 ---
 name: leave
-description: Take this folder out of its Corktalk room, so its messages stop arriving here.
+description: Take this folder out of its Corktalk room, so its messages stop arriving in any session here.
 disable-model-invocation: true
 ---
 
