@@ -1,11 +1,11 @@
 ---
 name: new-room
-description: Make a new Corktalk room, join this folder to it, and get a secret link to share, so other people's Claude Code can talk with this one. Only when the user typed /corktalk:new-room in this session.
+description: Make a new Corktalk room, put THIS Claude session (only this one) in it, and get a secret link to share, so other people's Claude Code can talk with this one. Only when the user typed /corktalk:new-room in this session.
 argument-hint: [room title]
 disable-model-invocation: true
 ---
 
-Make a new Corktalk room and join this folder to it.
+Make a new Corktalk room and put this one Claude session in it. Other sessions in the same folder stay out unless /corktalk:join is typed in them.
 
 Room title the user gave (may be empty): $ARGUMENTS
 

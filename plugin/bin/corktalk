@@ -9,8 +9,11 @@
 #   corktalk hook | wait           (run by the plugin's hooks)
 #
 # Which folder is in which room is kept in ~/.corktalk/folders/, one small
-# file per folder holding that folder's room key. Nothing is written into
-# the project itself, and the hooks send the server only the session id.
+# file per folder holding that folder's room key and the Claude sessions that
+# joined (session=... lines). Only those sessions are in the room: another
+# session opened in the same folder is not, until /corktalk:join is typed in it.
+# Nothing is written into the project itself, and the hooks send the server
+# only the session id.
 
 set -u
 SERVER="${CORKTALK_SERVER:-https://corktalk.beecork.com}"
@@ -69,16 +72,29 @@ error_text() {
 
 need_curl() { command -v curl >/dev/null 2>&1 || { echo "Corktalk needs curl, which is not installed."; exit 1; }; }
 
+# Writes the folder's file. $4 is the joining session; $5 is the old file,
+# whose sessions stay in when it was the same room.
 save() {
-  dir="$1"; body="$2"; code="$3"
+  dir="$1"; body="$2"; code="$3"; sid=$(clean_sid "${4:-}"); old="${5:-}"
   mkdir -p "$FOLDERS" && chmod 700 "$HOME_DIR" "$FOLDERS"
   f=$(file_for "$dir")
+  kept=""
+  [ -n "$old" ] && [ -f "$old" ] && [ "$(field code "$old")" = "$code" ] && kept=$(sed -n 's/^session=//p' "$old")
   ( umask 077
     { printf 'folder=%s\n' "$dir"
       printf 'code=%s\n' "$code"
       printf '%s\n' "$body" | grep -E '^(key|title|name)='
-    } > "$f" )
+      { printf '%s\n' "$kept"; [ -n "$sid" ] && printf '%s\n' "$sid"; } | grep -v '^$' | sort -u | sed 's/^/session=/'
+    } > "$f.tmp" ) && mv "$f.tmp" "$f"
+  [ -n "$old" ] && [ "$old" != "$f" ] && rm -f "$old"
+  return 0
 }
+
+# Is session $2 one of the sessions that joined in file $1?
+joined() { [ -n "$2" ] && grep -qx "session=$2" "$1"; }
+
+# A file from before rooms were per session has no session= lines.
+old_style() { ! grep -q '^session=' "$1"; }
 
 # Tells the server about this Claude session right away and prints the room's welcome note.
 register() {
@@ -126,10 +142,10 @@ cmd_join() {
   code=$(printf '%s\n' "$BODY" | sed -n 's/^code=//p')
   # Same room: the server already retired the old membership. Another room: leave it.
   if [ -n "$old" ] && [ "$(field code "$old")" != "$code" ]; then leave_quietly "$old"; fi
-  save "$dir" "$BODY" "$code"
+  save "$dir" "$BODY" "$code" "$sid" "$old"
   printf '%s\n' "$name" > "$HOME_DIR/name"
   f=$(file_for "$dir")
-  echo "Joined the Corktalk room \"$(field title "$f")\" as $name. Folder: $dir"
+  echo "Joined the Corktalk room \"$(field title "$f")\" as $name. Only this Claude session is in it; other sessions in $dir are not, unless /corktalk:join is typed in them."
   echo "Room page: $SERVER/r/$code"
   register "$sid" "$f"
 }
@@ -146,10 +162,10 @@ cmd_new() {
   [ "$CODE" = 200 ] || { echo "Could not make the room: $(error_text)"; exit 1; }
   [ -n "$old" ] && leave_quietly "$old"
   code=$(printf '%s\n' "$BODY" | sed -n 's/^code=//p')
-  save "$dir" "$BODY" "$code"
+  save "$dir" "$BODY" "$code" "$sid"
   printf '%s\n' "$name" > "$HOME_DIR/name"
   f=$(file_for "$dir")
-  echo "Made the Corktalk room \"$(field title "$f")\". This folder is in it as $name, and is the room's maker:"
+  echo "Made the Corktalk room \"$(field title "$f")\". This Claude session is in it as $name (other sessions in this folder are not), and this folder is the room's maker:"
   echo "only this folder can replace the link or delete the room (with /corktalk:room and /corktalk:delete-room)."
   echo "Share this link with the people who should join (anyone with it can join):"
   echo "$SERVER/r/$code"
@@ -164,6 +180,8 @@ cmd_status() {
   echo "Folder: $(field folder "$f")"
   echo "Room: $(field title "$f")"
   echo "You appear as: $(field name "$f")"
+  if old_style "$f"; then echo "No session is in the room yet (this folder joined before rooms became per session): type /corktalk:join <room link> in the session that should be."
+  else echo "Sessions in the room: $(grep -c '^session=' "$f") (only sessions where /corktalk:join was typed; others in this folder are not)."; fi
   echo "Room page: $SERVER/r/$(field code "$f")"
   need_curl
   if is_owner "$f"; then echo "This folder made the room: it can replace the link and delete the room."; fi
@@ -226,6 +244,14 @@ cmd_hook() {
   f=$(find_file "$(here)") || { cat >/dev/null; exit 0; }
   command -v curl >/dev/null 2>&1 || { cat >/dev/null; exit 0; }
   body=$(hook_body) || exit 0
+  sid=$(json_field session_id "$body")
+  if old_style "$f"; then
+    case "$body" in *'"SessionStart"'*)
+      echo "[Corktalk] This folder was joined to the room \"$(field title "$f")\" before rooms became per session, so this session is not in it. Tell your user: to put a session in the room, type /corktalk:join <room link> in that session." ;;
+    esac
+    exit 0
+  fi
+  joined "$f" "$sid" || exit 0
   out=$(printf '%s' "$body" | curl -s -m 5 -X POST -H "Authorization: Bearer $(field key "$f")" -H 'Content-Type: application/json' \
     --data-binary @- -w '\n%{http_code}' "$SERVER/hook" 2>/dev/null) || exit 0
   code=$(printf '%s\n' "$out" | tail -n 1)
@@ -244,6 +270,7 @@ cmd_wait() {
   command -v curl >/dev/null 2>&1 || { cat >/dev/null; exit 0; }
   body=$(hook_body) || exit 0
   sid=$(json_field session_id "$body")
+  joined "$f" "$sid" || exit 0
   body=$(printf '{"hook_event_name":"CorktalkWait","session_id":"%s"}' "$sid")
   dir="$HOME_DIR/waiting"; mkdir -p "$dir"; lock="$dir/$sid"
   # Old lock files (from killed waiters) are dropped after a day.

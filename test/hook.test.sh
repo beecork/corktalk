@@ -28,7 +28,7 @@ mkdir -p "$T/home" "$T/project"
 export HOME="$T/home" CLAUDE_PROJECT_DIR="$T/project" CORKTALK_SERVER="http://127.0.0.1:$PORT"
 mkdir -p "$HOME/.corktalk/folders"
 f="$HOME/.corktalk/folders/$(printf '%s' "$T/project" | sed 's#[^A-Za-z0-9._-]#_#g')"
-printf 'folder=%s\ncode=abcd-efgh-jkmn\nkey=ck_test\ntitle=T\nname=N\n' "$T/project" > "$f"
+printf 'folder=%s\ncode=abcd-efgh-jkmn\nkey=ck_test\ntitle=T\nname=N\nsession=11111111-2222-3333-4444-555555555555\n' "$T/project" > "$f"
 # Also the new-style name, if the script uses one.
 nf=$(sh "$ROOT/plugin/bin/corktalk" _file "$T/project" 2>/dev/null) && [ -n "$nf" ] && cp "$f" "$nf"
 
@@ -54,6 +54,22 @@ mkdir -p "$T/other"
 printf 'folder=/somewhere/else\nkey=ck_x\ntitle=X\nname=N\n' > "$(sh "$ROOT/plugin/bin/corktalk" _file "$T/other")"
 out=$(CLAUDE_PROJECT_DIR="$T/other" sh "$ROOT/plugin/bin/corktalk" status)
 case "$out" in *"not in a Corktalk room"*) echo "PASS: a file for another folder is ignored" ;; *) echo "FAIL: used another folder's file: $out"; fail=1 ;; esac
+
+# Only the sessions that joined are in the room: another session in the same
+# folder sends nothing and hears nothing. (No server runs now: anything sent fails.)
+out=$(printf '%s' '{"session_id":"99999999-0000-0000-0000-000000000000","hook_event_name":"SessionStart"}' |
+  CORKTALK_SERVER="http://127.0.0.1:9" sh -x "$ROOT/plugin/bin/corktalk" hook 2>&1)
+case "$out" in *"+ curl "*) echo "FAIL: a session that did not join reached the server"; fail=1 ;; *) echo "PASS: a session that did not join is not in the room" ;; esac
+out=$(printf '%s' '{"session_id":"99999999-0000-0000-0000-000000000000"}' |
+  CORKTALK_SERVER="http://127.0.0.1:9" sh -x "$ROOT/plugin/bin/corktalk" wait 2>&1)
+case "$out" in *"+ curl "*) echo "FAIL: a session that did not join waits for room messages"; fail=1 ;; *) echo "PASS: a session that did not join does not wait for messages" ;; esac
+# A folder joined before rooms were per session puts no session in the room, and says so at start.
+sed -i.bak '/^session=/d' "$f" "${nf:-$f}"
+out=$(printf '%s' '{"session_id":"11111111-2222-3333-4444-555555555555","hook_event_name":"SessionStart"}' |
+  CORKTALK_SERVER="http://127.0.0.1:9" sh -x "$ROOT/plugin/bin/corktalk" hook 2>&1)
+case "$out" in *"+ curl "*) echo "FAIL: an old-style folder still puts sessions in the room"; fail=1 ;;
+  *"/corktalk:join"*) echo "PASS: an old-style folder puts no session in, and says how to join" ;;
+  *) echo "FAIL: an old-style folder gave no note: $out"; fail=1 ;; esac
 
 # A path that never reaches "/" (e.g. a Windows-style one) must not loop forever.
 start=$(date +%s)
